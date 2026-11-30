@@ -6,7 +6,8 @@
 # APIs used#
     # https://api.ipify.org?format=json   -> {"ip": "203.0.113.5"}      (IPv4 only)
     # https://api6.ipify.org?format=json  -> {"ip": "2001:db8::1"}      (IPv6 only)
-    # https://ipapi.co/<ip>/json/         -> JSON with org, asn, city, ...
+    # https://ipapi.co/<ip>/json/         -> primary details provider
+    # https://ipwho.is/<ip>               -> backup details provider
 
 from __future__ import annotations
 
@@ -21,7 +22,8 @@ IPIFY_URLS = {
     6: "https://api6.ipify.org?format=json",
 }
 IPAPI_URL = "https://ipapi.co/{ip}/json/"
-
+IPWHOIS_URL = "https://ipwho.is/{ip}"
+# added backup API for details, in case ipapi.co is down or rate-limited
 
 REQUEST_TIMEOUT = 8
 
@@ -115,12 +117,11 @@ def classify_address(ip: str) -> str:
 
 
 def normalize_details(ip: str, data: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
-    """Build the standard record used by the rest of the program.
+    """Build the standard record used.
 
-    `data` is the raw ipapi.co answer. When it is None or empty (for example a
-    private address, or the API is down) every detail is None and the
-    formatter will show "N/A". The keys below are the contract between
-    api_client.py and formatter.py, so keep them stable.
+    `data` is the raw ipapi.co answer. When it is None or empty (e.g.
+    private address or API is down) every detail is None and the
+    formatter will show "N/A". 
     """
     data = data or {}
     return {
@@ -139,15 +140,74 @@ def normalize_details(ip: str, data: Optional[Dict[str, Any]] = None) -> Dict[st
         "longitude": data.get("longitude"),
         "timezone": data.get("timezone"),
         "utc_offset": data.get("utc_offset"),
+        "source": None,
+        "provider_errors": [],
     }
 
-
-def fetch_ip_details(ip: str) -> Dict[str, Any]:
-    """Look up ISP, ASN and location for one public address."""
+def _fetch_ipapi(ip: str) -> Dict[str, Any]:
+    """Primary provider: ipapi.co. Returns a standard record."""
     data = _get_json(IPAPI_URL.format(ip=ip))
     if not isinstance(data, dict):
         raise IPLookupError("the details service returned an unexpected answer")
     if data.get("error"):
+        # ipapi.co reports problems inside JSON body.
         reason = data.get("reason") or data.get("message") or "unknown error"
         raise IPLookupError(f"the details service reported: {reason}")
     return normalize_details(ip, data)
+
+def _fetch_ipwhois(ip: str) -> Dict[str, Any]:
+    """Backup provider: ipwho.is (free, no key, supports IPv4 and IPv6).
+    ipwho.is does not give the network range (CIDR), so that row shows N/A.
+    """
+    data = _get_json(IPWHOIS_URL.format(ip=ip))
+    if not isinstance(data, dict):
+        raise IPLookupError("the details service returned an unexpected answer")
+    if data.get("success") is not True:
+        reason = data.get("message") or "unknown error"
+        raise IPLookupError(f"the details service reported: {reason}")
+
+    connection = data.get("connection") or {}
+    zone = data.get("timezone") or {}
+    asn = connection.get("asn")
+    utc = (zone.get("utc") or "").replace(":", "")
+    return normalize_details(ip, {
+        "org": connection.get("isp") or connection.get("org"),
+        "asn": f"AS{asn}" if asn else None,
+        "city": data.get("city"),
+        "region": data.get("region"),
+        "country_name": data.get("country"),
+        "country_code": data.get("country_code"),
+        "postal": data.get("postal"),
+        "latitude": data.get("latitude"),
+        "longitude": data.get("longitude"),
+        "timezone": zone.get("id"),
+        "utc_offset": utc or None,
+    })
+
+PROVIDERS = (
+    ("ipapi.co", _fetch_ipapi), #primary provider
+    ("ipwho.is", _fetch_ipwhois), #backup provider
+)
+PROVIDER_NAMES = tuple(name for name, _ in PROVIDERS)
+
+def fetch_ip_details(ip: str, provider: Optional[str] = None) -> Dict[str, Any]:
+    """Look up ISP, ASN and location for one public address, with failover."""
+   
+    if provider is not None and provider not in PROVIDER_NAMES:
+        raise ValueError(f"provider must be one of: {', '.join(PROVIDER_NAMES)}")
+
+    candidates = [(name, fetcher) for name, fetcher in PROVIDERS if provider in (None, name)]
+    errors = []
+    for name, fetcher in candidates:
+        try:
+            record = fetcher(ip)
+        except IPLookupError as exc:
+            errors.append(f"{name}: {exc}")
+            continue  
+        record["source"] = name
+        record["provider_errors"] = errors
+        return record
+
+    if len(candidates) == 1:
+        raise IPLookupError(errors[0])
+    raise IPLookupError("every data provider failed (" + "; ".join(errors) + ")")
