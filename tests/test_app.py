@@ -275,3 +275,47 @@ class CliTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+#Test suite verifying the backup data provider (ipapi.co first, then ipwho.is)
+class BackupProviderTests(unittest.TestCase):
+    IPWHOIS_SAMPLE = {
+        "success": True,
+        "city": "Mountain View",
+        "region": "California",
+        "country": "United States",
+        "country_code": "US",
+        "postal": "94043",
+        "latitude": 37.386,
+        "longitude": -122.0838,
+        "connection": {"asn": 15169, "isp": "Google LLC"},
+        "timezone": {"id": "America/Los_Angeles", "utc": "-08:00"},
+    }
+
+    # When ipapi.co is rate-limited, the backup ipwho.is answers instead
+    @mock.patch("ip_verse_app.api_client.requests.get")
+    def test_falls_back_to_ipwhois(self, get):
+        get.side_effect = [fake_response({}, status=429),
+                           fake_response(self.IPWHOIS_SAMPLE)]
+        record = api_client.fetch_ip_details("8.8.8.8")
+        self.assertEqual(record["source"], "ipwho.is")
+        self.assertEqual(record["isp"], "Google LLC")
+        self.assertEqual(record["asn"], "AS15169")
+        self.assertEqual(record["utc_offset"], "-0800")
+        self.assertEqual(len(record["provider_errors"]), 1)
+
+    # When the primary works, the backup is never called
+    @mock.patch("ip_verse_app.api_client.requests.get")
+    def test_primary_used_when_it_works(self, get):
+        get.return_value = fake_response(IPAPI_SAMPLE)
+        record = api_client.fetch_ip_details("8.8.8.8")
+        self.assertEqual(record["source"], "ipapi.co")
+        self.assertEqual(get.call_count, 1)
+
+    # When every provider fails, one clear error names all of them
+    @mock.patch("ip_verse_app.api_client.requests.get")
+    def test_every_provider_failed(self, get):
+        get.side_effect = requests.exceptions.ConnectionError()
+        with self.assertRaises(api_client.IPLookupError) as ctx:
+            api_client.fetch_ip_details("8.8.8.8")
+        self.assertIn("every data provider failed", str(ctx.exception))
