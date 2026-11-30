@@ -27,6 +27,9 @@ YELLOW = "\033[33m"
 MAGENTA = "\033[35m"
 CYAN = "\033[36m"
 
+# Shown under the tables whenever a location is displayed.
+LOCATION_NOTE = ("Location is estimated from the IP address. It shows your ISP's area, "
+                 "not the exact position of your device.")
 
 def paint(text: str, style: str, enabled: bool) -> str:
     """Wrap `text` in a colour code when colour is enabled."""
@@ -53,12 +56,12 @@ def build_rows(record: Dict[str, Any]) -> List[Tuple[str, str]]:
         ("Network (CIDR)", _show(record.get("network"))),
         ("ISP / Organization", _show(record.get("isp"))),
         ("ASN", _show(record.get("asn"))),
-        ("City", _show(record.get("city"))),
+        ("City (approx.)", _show(record.get("city"))),
         ("Region", _show(record.get("region"))),
         ("Country", _show(record.get("country_name"))),
         ("Country code", _show(record.get("country_code"))),
-        ("Postal code", _show(record.get("postal"))),
-        ("Coordinates", coordinates),
+        ("Postal code (approx.)", _show(record.get("postal"))),
+        ("Coordinates (approx.)", coordinates),
         ("Time zone", _show(record.get("timezone"))),
         ("UTC offset", _show(record.get("utc_offset"))),
     ]
@@ -104,6 +107,10 @@ def render_report(report: Dict[str, Any], use_color: bool = False) -> str:
 
     parts.append(f"Connectivity : {paint(report['connectivity'], BOLD, use_color)}")
     parts.append(f"Generated    : {report['generated_at']} (UTC)")
+    # IP geolocation databases locate the ISP's network, not the user's device,
+    # so the city, postal code and coordinates are only a rough estimate.
+    if any((report.get(key) or {}).get("city") for key in ("ipv4", "ipv6")):
+        parts.append(paint(LOCATION_NOTE, DIM, use_color))
     for note in report.get("notes", []):
         parts.append(paint(f"Note: {note}", RED, use_color))
     return "\n\n".join(parts)

@@ -202,6 +202,20 @@ class FormatterTests(unittest.TestCase):
     def test_json_round_trip(self):
         self.assertEqual(json.loads(formatter.to_json(self.sample)), self.sample)
 
+            # Location rows are labelled as approximate, and the note explains why
+    def test_location_is_marked_approximate(self):
+        values = dict(formatter.build_rows(self.sample["ipv4"]))
+        self.assertIn("City (approx.)", values)
+        self.assertIn("Coordinates (approx.)", values)
+        text = formatter.render_report(self.sample, use_color=False)
+        self.assertIn(formatter.LOCATION_NOTE, text)
+
+    # A private address has no location, so the note is not shown
+    def test_no_location_note_without_a_city(self):
+        self.sample["ipv4"] = api_client.normalize_details("192.168.1.5")
+        text = formatter.render_report(self.sample, use_color=False)
+        self.assertNotIn(formatter.LOCATION_NOTE, text)
+
 #Test suite verifying CLI argument parsing, file saving, and exit status codes
 class CliTests(unittest.TestCase):
     def setUp(self):
