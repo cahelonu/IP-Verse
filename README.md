@@ -97,3 +97,22 @@ python -m unittest discover -v
 ```
 
 **Repository:** [github.com/cahelonu/IP-Verse](https://github.com/cahelonu/IP-Verse)
+
+## Team Members and Roles
+
+| Member | Role | Responsibilities |
+|---|---|---|
+| Bravo, Realeen A. | QA | GitHub board, code reviews, unit tests, and documentation |
+| Estabillo, Micah Ellaine G. | Scrum Master & Backend Developer | Sprint planning, API integration (`api_client.py`), report aggregation (`report.py`), and error handling |
+| Gadut, Emcel Jules | Interface Developer | CLI argument parsing (`cli.py`), terminal table formatting (`formatter.py`), and entry point (`main.py`) |
+
+## Future Enhancements (Backlog)
+
+Planned improvements for future iterations, ordered by priority:
+
+1. Fallback Data Provider: Automatically switch to a secondary IP details API (e.g., `ipwho.is`) if `ipapi.co` fails or reaches its rate limit.
+2. Local Response Caching: Cache lookup results temporarily to reduce API calls and protect free-tier rate limits.
+3. Automated CI Testing: Add a GitHub Actions workflow to run unit tests automatically on every pull request.
+4. Interactive Menu Mode: Provide an interactive prompt so users do not need to memorize CLI flags.
+5. Bulk IP Lookup & CSV Export: Read multiple IP addresses from a text file and export results to CSV.
+6. Reverse DNS & Latency Check: Display PTR records and ping response times alongside geolocation data.
